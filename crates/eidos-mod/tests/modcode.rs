@@ -1383,3 +1383,51 @@ fn session_use_without_a_number_warns() {
     fs::write(root.join("mod.wasm"), module("log")).unwrap();
     assert!(check_session_use(&root, &s).is_empty());
 }
+
+#[test]
+fn rules_read_strings_keys() {
+    let rule = |body: &str| format!("language 1\nrule r on mon.exp\n    {body}\n");
+    // Without the mod's folder a key is taken on trust.
+    assert!(errors(&rule("do message @cap.reached"), Some("mon.exp")).is_empty());
+    assert!(errors(
+        &rule("do message @cap.reached(event.level, \"x\", 2 * 3)"),
+        Some("mon.exp")
+    )
+    .is_empty());
+    assert!(errors(&rule("when @a == \"x\"\n    do message 1"), Some("mon.exp")).is_empty());
+    // Values: a Pokemon is not one, and at most nine.
+    assert!(
+        errors(&rule("do message @k(event.mon)"), Some("mon.exp"))[0].contains("not a Pokemon")
+    );
+    assert!(errors(
+        &rule("do message @k(1,2,3,4,5,6,7,8,9,10)"),
+        Some("mon.exp")
+    )[0]
+    .contains("at most 9"));
+    assert!(errors(&rule("do message @k(1 2)"), Some("mon.exp"))[0].contains("',' or ')'"));
+    assert!(errors(&rule("do message @"), Some("mon.exp"))[0].contains("key was expected"));
+    // With the folder: the key must be in a strings file.
+    let dir = std::env::temp_dir().join(format!("eidos_mod_strings_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("strings.txt"),
+        "# texts\ncap.reached = At the cap: {1}.\nempty =\n",
+    )
+    .unwrap();
+    fs::write(dir.join("strings.fr.txt"), "only.fr = Seulement\n").unwrap();
+    let ctx = || RuleContext {
+        root: Some(dir.as_path()),
+        ..RuleContext::default()
+    };
+    let msgs = |body: &str| -> Vec<String> {
+        check_rule_ctx(&rule(body), Some("mon.exp"), ctx())
+            .into_iter()
+            .map(|d| d.message)
+            .collect()
+    };
+    assert!(msgs("do message @cap.reached(1)").is_empty());
+    assert!(msgs("do message @only.fr").is_empty());
+    assert!(msgs("do message @missing")[0].contains("no strings file"));
+    assert!(msgs("do message @empty")[0].contains("no strings file"));
+    let _ = fs::remove_dir_all(&dir);
+}

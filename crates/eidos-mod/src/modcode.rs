@@ -272,6 +272,9 @@ enum Tk {
     LBracket,
     RBracket,
     Dot,
+    Comma,
+    /// `@<key>`: a text of the mod's strings files (version 7).
+    Key,
     Op,
 }
 
@@ -376,12 +379,29 @@ impl Scan<'_> {
             }
             return Ok(tok(Tk::Str, self.p, &out));
         }
+        if c == b'@' {
+            self.p += 1;
+            let key_start = self.p;
+            while self.p < b.len()
+                && (b[self.p].is_ascii_alphanumeric() || matches!(b[self.p], b'_' | b'.' | b'-'))
+            {
+                self.p += 1;
+            }
+            if self.p == key_start {
+                return Err(err(self.p, "a strings key was expected after '@'"));
+            }
+            if self.p - key_start >= TEXT_MAX {
+                return Err(err(self.p, "the key is too long"));
+            }
+            return Ok(tok(Tk::Key, self.p, &self.s[key_start..self.p]));
+        }
         let single = match c {
             b'(' => Some(Tk::LParen),
             b')' => Some(Tk::RParen),
             b'[' => Some(Tk::LBracket),
             b']' => Some(Tk::RBracket),
             b'.' => Some(Tk::Dot),
+            b',' => Some(Tk::Comma),
             _ => None,
         };
         if let Some(kind) = single {
@@ -598,6 +618,7 @@ impl<'a> Parser<'a> {
                 self.advance()?;
                 Ok(Ty::Text)
             }
+            Tk::Key => self.strings_key(),
             Tk::Ident if self.tok.text == "true" || self.tok.text == "false" => {
                 self.advance()?;
                 Ok(Ty::Bool)
@@ -613,6 +634,48 @@ impl<'a> Parser<'a> {
                 Ok(t)
             }
             _ => self.fail("a value was expected"),
+        }
+    }
+
+    /// `@<key> [ "(" <expr> { "," <expr> } ")" ]`: a text of the mod's
+    /// strings files, its values filling `{1}` to `{9}` (version 7). With the
+    /// mod's folder known, a key no strings file has is an error, as eidos
+    /// refuses it at load.
+    fn strings_key(&mut self) -> PResult<Ty> {
+        let key = self.tok.text.clone();
+        let (start, end) = (self.tok.start, self.tok.end);
+        if let Some(root) = self.ctx.root {
+            if !strings_has_key(root, &key) {
+                return Err(PErr {
+                    start,
+                    end,
+                    msg: format!("no strings file of the mod has the key '{key}'"),
+                });
+            }
+        }
+        self.advance()?;
+        if self.tok.kind != Tk::LParen {
+            return Ok(Ty::Text);
+        }
+        self.advance()?;
+        let mut n = 0;
+        loop {
+            let t = self.expr()?;
+            if t == Ty::Mon {
+                return self.fail("a text's value is a number or a text, not a Pokemon");
+            }
+            n += 1;
+            if n > 9 {
+                return self.fail("a text takes at most 9 values");
+            }
+            match self.tok.kind {
+                Tk::Comma => self.advance()?,
+                Tk::RParen => {
+                    self.advance()?;
+                    return Ok(Ty::Text);
+                }
+                _ => return self.fail("',' or ')' was expected"),
+            }
         }
     }
 
@@ -2696,6 +2759,30 @@ pub fn list_tables(root: &Path) -> io::Result<Vec<TableEntry>> {
 }
 
 /// The declared table names with whether the file loads, for checking rules.
+/// Whether a strings file of the mod (`strings.txt` or `strings.<lang>.txt`
+/// in its folder) has `key`: a `key = text` line with text after the `=`
+/// (eidos's `docs/mod-strings.md`; `#` starts a comment line).
+pub fn strings_has_key(root: &Path, key: &str) -> bool {
+    let Ok(dir) = std::fs::read_dir(root) else {
+        return false;
+    };
+    dir.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_string();
+        let is_strings =
+            name == "strings.txt" || (name.starts_with("strings.") && name.ends_with(".txt"));
+        is_strings
+            && std::fs::read_to_string(e.path()).is_ok_and(|text| {
+                text.lines().any(|line| {
+                    let line = line.trim();
+                    !line.starts_with('#')
+                        && line
+                            .split_once('=')
+                            .is_some_and(|(k, v)| k.trim() == key && !v.trim().is_empty())
+                })
+            })
+    })
+}
+
 pub fn table_set(root: &Path) -> io::Result<TableSet> {
     Ok(list_tables(root)?
         .into_iter()

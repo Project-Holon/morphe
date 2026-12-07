@@ -18,8 +18,15 @@ fn errors(text: &str, ev: Option<&str>) -> Vec<String> {
 #[test]
 fn tables_have_the_ports_counts() {
     let n = rule_names();
-    assert_eq!(n.events.len(), 81);
+    assert_eq!(n.events.len(), 83);
     assert_eq!(n.states.len(), 66);
+    // starter.choices: the rule language names the list one element at a
+    // time (eidos events.json rule_names).
+    let starters = n.event("starter.choices").unwrap();
+    let names: Vec<&str> = starters.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["species0", "species1", "species2"]);
+    let rule = "language 1\nrule starters on starter.choices\n    do set event.species0 252\n    do set event.species2 258\n";
+    assert!(errors(rule, Some("starter.choices")).is_empty());
     let wild = n.event("encounter.wild").unwrap();
     assert!(wild.fields.iter().any(|f| f.name == "double"));
     assert!(n.event("battle.faint").unwrap().fields.len() == 6);

@@ -44,12 +44,17 @@ const events = [];
 for (const name of ruleJson.events) {
   const e = byName.get(name);
   if (!e) fail(`rules.json names ${name}, events.json has no such event`);
-  // Padding (`pad`, `<name>_pad`, no doc) holds nothing a rule could use.
-  const fields = e.fields.filter((f) => !(/(^|_)pad$/.test(f.name) && !f.doc)).map((f) => ({
-    name: f.rule_name,
-    kind: f.count !== null ? "list" : f.type === "EidosMonRef" ? "mon" : "int",
-    flags: (f.writable ? "m" : "") + (/^int\d+_t$/.test(f.type) ? "s" : "") || "-",
-  }));
+  // Padding (`pad`, `<name>_pad`, with no doc or the doc "0") holds nothing
+  // a rule could use.
+  // A list the rule language names one element at a time (`rule_names`,
+  // starter.choices' species0..species2) is one int field per element.
+  const fields = e.fields
+    .filter((f) => !(/(^|_)pad$/.test(f.name) && (!f.doc || f.doc.trim() === "0")))
+    .flatMap((f) => {
+      const flags = (f.writable ? "m" : "") + (/^int\d+_t$/.test(f.type) ? "s" : "") || "-";
+      if (Array.isArray(f.rule_names)) return f.rule_names.map((name) => ({ name, kind: "int", flags }));
+      return [{ name: f.rule_name, kind: f.count !== null ? "list" : f.type === "EidosMonRef" ? "mon" : "int", flags }];
+    });
   events.push({ name, refusable: e.refusable ? "1" : "0", fields });
 }
 

@@ -38,10 +38,10 @@ Apps pin a tag, never a branch.
 
 ```toml
 # Cargo.toml
-eidos-mod = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.5" }
-nds = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.5" }
-xdelta = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.5" }
-releases = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.5" }
+eidos-mod = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.6" }
+nds = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.6" }
+xdelta = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.6" }
+releases = { git = "https://github.com/Project-Holon/morphe", tag = "v0.13.6" }
 ```
 
 ```json

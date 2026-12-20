@@ -18,8 +18,8 @@ fn errors(text: &str, ev: Option<&str>) -> Vec<String> {
 #[test]
 fn tables_have_the_ports_counts() {
     let n = rule_names();
-    assert_eq!(n.events.len(), 83);
-    assert_eq!(n.states.len(), 66);
+    assert_eq!(n.events.len(), 85);
+    assert_eq!(n.states.len(), 69);
     // starter.choices: the rule language names the list one element at a
     // time (eidos events.json rule_names).
     let starters = n.event("starter.choices").unwrap();

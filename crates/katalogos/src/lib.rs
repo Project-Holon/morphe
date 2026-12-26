@@ -435,8 +435,10 @@ pub fn verify(j: &ModJson, bw_bytes: &[u8], icon: Option<&[u8]>, tmp: &Path) -> 
     if j.name.trim().is_empty() || j.description.trim().is_empty() {
         return Err("no name or no description".into());
     }
-    if j.games.is_empty() || j.games.iter().any(|g| g != "black" && g != "white") {
-        return Err(format!("games {:?}: black and/or white", j.games));
+    // a name this version does not know is a later game's: the mod may still
+    // work on the others, and whoever lists it leaves the unknown one out
+    if j.games.is_empty() || !j.games.iter().all(|g| valid_id(g)) {
+        return Err(format!("games {:?}: names such as black and white", j.games));
     }
     if j.package.file != PACKAGE {
         return Err(format!(
@@ -836,6 +838,12 @@ mod tests {
         );
         let json = pack(&b, &repo("a/b"), "1.0.0", &t.path().join("o4")).unwrap();
         assert_eq!(json.games, vec!["black"]);
+        // a later game's name beside Black is accepted, no name and a bad one are not
+        let bw = fs::read(t.path().join("o4").join(PACKAGE)).unwrap();
+        let with = |g: &[&str]| ModJson { games: g.iter().map(|s| s.to_string()).collect(), ..json.clone() };
+        assert!(verify(&with(&["black", "black2"]), &bw, None, t.path()).is_ok());
+        assert!(verify(&with(&[]), &bw, None, t.path()).is_err());
+        assert!(verify(&with(&["Black Two"]), &bw, None, t.path()).is_err());
         assert_eq!(json.game_code, "");
         assert_eq!(json.links.len(), 1);
         assert_eq!(json.links[0].url, "https://example.org/t");

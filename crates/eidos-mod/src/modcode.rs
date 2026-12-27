@@ -998,6 +998,7 @@ impl<'a> Parser<'a> {
                 Ok(())
             }
             "gift" => self.gift(),
+            "battle" => self.battle(),
             // ask <text> [<tag>] (interface 7): the answer comes as the
             // event confirm.done with the tag (0 when none).
             "ask" => {
@@ -1020,6 +1021,49 @@ impl<'a> Parser<'a> {
                 msg: format!("'{keyword}' is not an action of the language"),
             }),
         }
+    }
+
+    /// `battle <verb> <values>` (eidos `parse_battle`): one of the battle
+    /// services, in a battle.code rule. A comma may part the values, and
+    /// `field_add` names the battle events it answers after them.
+    fn battle(&mut self) -> PResult<()> {
+        if self.event.is_none_or(|e| e.name != "battle.code") {
+            return self.fail("'battle' is an action of battle.code rules only");
+        }
+        let verb = BATTLE_VERBS
+            .iter()
+            .find(|(name, _)| self.is_ident(name))
+            .copied();
+        let Some((verb, count)) = verb else {
+            return self.fail(
+                "'battle' takes heal, damage, stat, status, cure, types, weather, flinch, \
+                 counter, item, line, banner, field_add or field_remove",
+            );
+        };
+        self.advance()?;
+        for i in 0..count {
+            if !self.expr()?.is_number() {
+                return self.fail(&format!("'battle {verb}' takes {count} numbers"));
+            }
+            if self.tok.kind == Tk::Comma && i + 1 < count {
+                self.advance()?;
+            }
+        }
+        if verb == "field_add" {
+            let mut named = 0;
+            while self.tok.kind == Tk::Ident && named < BATTLE_POINTS_MAX {
+                if !battle_points().contains(&self.tok.text.as_str()) {
+                    return self.fail(&format!("'{}' is not a battle event", self.tok.text));
+                }
+                named += 1;
+                self.advance()?;
+            }
+            if named == 0 {
+                return self
+                    .fail("'battle field_add' names the events it answers after its three values");
+            }
+        }
+        self.at_end("the action has more than it needs")
     }
 
     /// `gift "<card file>"` (interface 7): a Wonder Card file in the mod's
@@ -1060,6 +1104,40 @@ impl<'a> Parser<'a> {
         self.advance()?;
         self.at_end("the action has more than it needs")
     }
+}
+
+/// The verbs of the action `battle` and how many values each takes (eidos
+/// `k_battle_verbs`).
+const BATTLE_VERBS: [(&str, usize); 14] = [
+    ("heal", 2),
+    ("damage", 2),
+    ("stat", 3),
+    ("status", 3),
+    ("cure", 2),
+    ("types", 3),
+    ("weather", 2),
+    ("flinch", 2),
+    ("counter", 3),
+    ("item", 2),
+    ("line", 3),
+    ("banner", 2),
+    ("field_add", 3),
+    ("field_remove", 3),
+];
+
+/// The most battle events one `field_add` names (eidos `BATTLE_POINTS_MAX`).
+const BATTLE_POINTS_MAX: usize = 24;
+
+/// The battle events by name, the `point` lines of the name table.
+fn battle_points() -> &'static [&'static str] {
+    static POINTS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    POINTS.get_or_init(|| {
+        RULES_TABLE
+            .lines()
+            .filter_map(|l| l.strip_prefix("point "))
+            .map(str::trim)
+            .collect()
+    })
 }
 
 /// A Wonder Card (.pgf) is this many bytes (eidos `BW_MYSTERY_CARD_SIZE`).

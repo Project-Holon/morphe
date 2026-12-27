@@ -70,6 +70,12 @@ const states = ruleJson.state_fields.map((s) => {
 
 const actions = ruleJson.actions.map((a) => ({ name: a.split(" ")[0], shape: a }));
 
+// The battle events `battle field_add` names: the port's own table.
+const pointsSource = readFileSync(join(eidos, "sdk", "battle_handlers.c"), "utf8");
+const pointsTable = /\}\s*k_points\[\]\s*=\s*\{([\s\S]*?)\n\};/.exec(pointsSource);
+if (!pointsTable) fail("sdk/battle_handlers.c has no k_points table");
+const points = [...pointsTable[1].matchAll(/\{\s*"(\w+)"/g)].map((m) => m[1]);
+
 let rev = "";
 try {
   rev = execFileSync("git", ["-C", eidos, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
@@ -84,6 +90,7 @@ const out = [
   "# flags: m = a rule may write it, s = signed.",
   "# state <name> <plain|mon|int> <writable (declared)> <readable> <writable_ok (the port writes it)>",
   "# action <name> <argument shape>",
+  "# point <name>: a battle event `battle field_add` can name (sdk/battle_handlers.c)",
 ];
 for (const e of events) {
   out.push(`event ${e.name} ${e.refusable}`);
@@ -91,5 +98,6 @@ for (const e of events) {
 }
 for (const s of states) out.push(`state ${s.name} ${s.sub} ${s.w} ${s.r} ${s.ok}`);
 for (const a of actions) out.push(`action ${a.name} ${a.shape}`);
+for (const p of points) out.push(`point ${p}`);
 writeFileSync(join(root, "crates", "eidos-mod", "src", "modnames", "rules.txt"), out.join("\n") + "\n");
 console.log(`events ${events.length}, state ${states.length}, actions ${actions.length}${rev ? `, eidos ${rev}` : ""}`);

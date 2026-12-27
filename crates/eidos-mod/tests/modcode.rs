@@ -18,8 +18,8 @@ fn errors(text: &str, ev: Option<&str>) -> Vec<String> {
 #[test]
 fn tables_have_the_ports_counts() {
     let n = rule_names();
-    assert_eq!(n.events.len(), 85);
-    assert_eq!(n.states.len(), 69);
+    assert_eq!(n.events.len(), 86);
+    assert_eq!(n.states.len(), 72);
     // starter.choices: the rule language names the list one element at a
     // time (eidos events.json rule_names).
     let starters = n.event("starter.choices").unwrap();
@@ -363,6 +363,7 @@ fn actions_state_and_heal_hp() {
             "withdraw" => " do withdraw 0 1".to_string(),
             "gift" => " do gift \"cards/a.pgf\"".to_string(),
             "ask" => " do ask \"Trade?\" 2".to_string(),
+            "battle" => " do battle heal 0 1".to_string(),
             other => panic!("the port has an action kenon does not check: {other}"),
         };
         let text = format!("language 1\nrule r on dex.register\n{body}\n");
@@ -1437,4 +1438,36 @@ fn rules_read_strings_keys() {
     assert!(msgs("do message @missing")[0].contains("no strings file"));
     assert!(msgs("do message @empty")[0].contains("no strings file"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// eidos 0.3.0: the action `battle` of battle.code rules.
+#[test]
+fn battle_actions() {
+    let run = |body: &str| {
+        let text = format!("language 1\nrule r on battle.code\n    do battle {body}\n");
+        errors(&text, Some("battle.code"))
+    };
+    for good in [
+        "heal event.owner, 10",
+        "stat event.owner, 1, -1",
+        "heal 0 1",
+        "field_add 0, 1, 2 power speed",
+    ] {
+        assert!(run(good).is_empty(), "{good}: {:?}", run(good));
+    }
+    assert!(run("dance 1")[0].contains("'battle' takes"));
+    assert!(run("heal event.mon 1")[0].contains("takes 2 numbers"));
+    assert!(run("heal 0 1 2")[0].contains("more than it needs"));
+    assert!(run("field_add 0, 1, 2")[0].contains("names the events"));
+    assert!(run("field_add 0, 1, 2 nope")[0].contains("not a battle event"));
+    let text = "language 1\nrule r on mon.create\n    do battle heal 0 1\n";
+    assert!(errors(text, Some("mon.create"))[0].contains("battle.code rules only"));
+}
+
+/// eidos 0.3.0: mon.create's shiny mode and odds can be set by a rule.
+#[test]
+fn shiny_odds_of_mon_create() {
+    let text = "language 1\nrule shiny_odds on mon.create\n    do set event.shiny_odds 100\n    do set event.shiny_mode 1\n";
+    let found = check_rule(text, Some("mon.create"));
+    assert!(found.is_empty(), "{found:?}");
 }

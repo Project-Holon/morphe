@@ -2717,8 +2717,26 @@ fn parse_s32(s: &str) -> Result<i32, bool> {
     }
 }
 
+/// The longest song name a table value holds (parse_value, mod_table.c).
+const SONG_NAME_MAX: usize = 129;
+
+/// Whether a table value is a song's name (is_sound_name, mod_table.c):
+/// `<mod>:<seq>`, or a name of the sound archive.
+fn is_song_name(s: &str) -> bool {
+    if s.len() > SONG_NAME_MAX {
+        return false;
+    }
+    if s.contains(':') {
+        return !s.starts_with(':') && !s.ends_with(':');
+    }
+    s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+}
+
 /// Checks a table file the way the port reads it: one `key = value` per
-/// line, `#` comments, an optional `default = N`. A key listed twice is a
+/// line, `#` comments, an optional `default = N`. A value is a number or
+/// a song's name, and only the game knows which names exist. A key listed twice is a
 /// warning, because the later line wins.
 pub fn check_table(text: &str) -> Vec<Diagnostic> {
     use Severity::{Error, Warning};
@@ -2755,11 +2773,14 @@ pub fn check_table(text: &str) -> Vec<Diagnostic> {
         };
         let (key, value) = (body[..eq].trim_end(), body[eq + 1..].trim_start());
         let value_at = lead + body.len() - value.len();
-        if let Err(wide) = parse_s32(value) {
+        if let Err(wide) = parse_s32(value).or_else(|wide| match is_song_name(value) {
+            true => Ok(0),
+            false => Err(wide),
+        }) {
             let msg = if wide {
                 "the value does not fit in 32 bits"
             } else {
-                "the value is not a number"
+                "the value is not a number or a song's name"
             };
             out.push(Diagnostic::at(n, line, value_at, whole.1, Error, msg));
             continue;

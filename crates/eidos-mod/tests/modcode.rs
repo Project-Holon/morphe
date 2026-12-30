@@ -19,7 +19,7 @@ fn errors(text: &str, ev: Option<&str>) -> Vec<String> {
 fn tables_have_the_ports_counts() {
     let n = rule_names();
     assert_eq!(n.events.len(), 86);
-    assert_eq!(n.states.len(), 72);
+    assert_eq!(n.states.len(), 77);
     // starter.choices: the rule language names the list one element at a
     // time (eidos events.json rule_names).
     let starters = n.event("starter.choices").unwrap();
@@ -1084,13 +1084,30 @@ fn table_files() {
     // Syntax.
     assert!(msgs("12\n")[0].message.contains("'=' is missing"));
     assert!(msgs("a = 1\n")[0].message.contains("key is not a number"));
-    assert!(msgs("1 = x\n")[0].message.contains("value is not a number"));
+    assert!(msgs("1 = x!\n")[0]
+        .message
+        .contains("value is not a number"));
     assert!(msgs("1 = 2 3\n")[0]
         .message
         .contains("value is not a number"));
     assert!(msgs("1 = \n")[0].message.contains("value is not a number"));
     assert!(msgs("0x = 1\n")[0].message.contains("key is not a number"));
     assert!(msgs("= 1\n")[0].message.contains("key is not a number"));
+    // A song by its name.
+    assert!(
+        msgs("12 = Battle Songs:battle1\n13 = SEQ_BGM_VS_N # N\ndefault = _a-1.b\n").is_empty()
+    );
+    for bad in [
+        ":battle1",
+        "Songs:",
+        "-a",
+        ".a",
+        "1a",
+        "12 songs",
+        &"a".repeat(130),
+    ] {
+        assert!(has_errors(&msgs(&format!("1 = {bad}\n"))), "{bad}");
+    }
     // The position points at the offending text.
     let d = msgs("# c\n  7 = 0xZZ  # no\n");
     assert_eq!((d[0].line, d[0].start, d[0].end), (2, 7, 11));

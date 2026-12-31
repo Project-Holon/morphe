@@ -1,4 +1,4 @@
-// Embeds the mod C library (src/modsdk/v7/libc) as LIBC_FILES: each file
+// Embeds the mod C library (src/modsdk/v8/libc) as LIBC_FILES: each file
 // with the path it takes in a mod project. kenon copies them when a mod asks
 // for the library.
 use std::fs;
@@ -22,7 +22,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let libc = root.join("src/modsdk/v7/libc");
+    let libc = root.join("src/modsdk/v8/libc");
     println!("cargo:rerun-if-changed={}", libc.display());
     let mut files = Vec::new();
     walk(&libc, &mut files);

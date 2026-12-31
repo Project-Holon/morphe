@@ -37,11 +37,12 @@ use crate::modopts::SettingsCtx;
 /// (members, text, work variables, badges, field scripts, the type chart, the
 /// world sessions and the Archipelago link) and events such as `move.known`,
 /// 7 adds the National Pokedex and Wonder Cards (`national_dex`,
-/// `mystery_card_add`, the rule action `gift`).
-pub const API_VERSION: u32 = 7;
+/// `mystery_card_add`, the rule action `gift`), 8 asks `move.known` for the
+/// party menu's field moves too (site 2).
+pub const API_VERSION: u32 = 8;
 /// Every interface version the port accepts (`BW_MOD_API_MIN` 3 to
 /// `BW_MOD_API_VERSION`). It refuses a manifest that states another.
-pub const API_VERSIONS: &[u32] = &[3, 4, 5, 6, 7];
+pub const API_VERSIONS: &[u32] = &[3, 4, 5, 6, 7, 8];
 /// The rule-language version the port reads.
 pub const RULE_LANGUAGE: i64 = 1;
 /// The longest namespace the saved-data layer accepts.
@@ -70,6 +71,38 @@ pub struct RuleContext<'a> {
     pub tables: Option<&'a TableSet>,
     pub settings: Option<&'a SettingsCtx>,
     pub root: Option<&'a Path>,
+    /// The interface version the mod states. The port counts a mod with rules
+    /// alone and no `api` line as [`API_UNSTATED`].
+    pub api: Option<u32>,
+}
+
+/// The interface version of a mod that states none.
+pub const API_UNSTATED: u32 = 7;
+
+/// The first version that asks `move.known` for the party menu.
+pub const API_PARTY_MOVES: u32 = 8;
+
+/// The interface version the port counts a mod's rules as.
+pub fn rule_api(root: &Path) -> io::Result<u32> {
+    Ok(project_of(root)?.manifest.api.unwrap_or(API_UNSTATED))
+}
+
+/// Whether a guard of a `move.known` rule only fits the party menu: it names
+/// that site, or a field move that is used from there alone.
+fn wants_party_menu(guard: &str) -> bool {
+    // Dig, Teleport, Fly, Flash, Sweet Scent, Chatter, Milk Drink, Soft-Boiled
+    const MOVES: [&str; 8] = ["91", "100", "19", "148", "230", "448", "208", "135"];
+    let code = guard.split('#').next().unwrap_or("");
+    let plain: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let equals = |field: &str, value: &str| {
+        plain.match_indices(field).any(|(at, _)| {
+            plain[at + field.len()..]
+                .strip_prefix("==")
+                .and_then(|r| r.strip_prefix(value))
+                .is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric()))
+        })
+    };
+    equals("event.site", "2") || MOVES.iter().any(|m| equals("event.move", m))
 }
 
 /// One problem. `line` is 1-based, 0 for a problem with a whole file or with
@@ -1412,6 +1445,17 @@ pub fn check_rule_ctx(text: &str, expected: Option<&str>, ctx: RuleContext) -> V
                         &e.msg,
                     );
                 }
+                let old = ctx.api.is_some_and(|api| api < API_PARTY_MOVES);
+                if old && event.is_some_and(|e| e.name == "move.known") && wants_party_menu(rest) {
+                    out.push(Diagnostic::at(
+                        n,
+                        line,
+                        lead,
+                        whole.1,
+                        Severity::Warning,
+                        "the party menu asks only mods with API version 8 or later: set it in the mod's settings",
+                    ));
+                }
             }
             "do" => {
                 let (kw_lead, kw_rest) = {
@@ -2536,6 +2580,7 @@ pub fn write_rule(root: &Path, path: &str, text: &str) -> io::Result<Vec<Diagnos
         tables: Some(&tables),
         settings: Some(&settings),
         root: Some(root),
+        api: Some(rule_api(root)?),
     };
     Ok(check_rule_ctx(text, event.as_deref(), ctx))
 }

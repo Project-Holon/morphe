@@ -1488,3 +1488,37 @@ fn shiny_odds_of_mon_create() {
     let found = check_rule(text, Some("mon.create"));
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn party_menu_rules_need_interface_8() {
+    let found = |guard: &str, api: Option<u32>| {
+        let text = format!(
+            "language 1\nrule r on move.known\n    when {guard}\n    do set event.known 1\n"
+        );
+        let ctx = RuleContext {
+            api,
+            ..RuleContext::default()
+        };
+        let d = check_rule_ctx(&text, Some("move.known"), ctx);
+        assert!(d.iter().all(|d| d.severity == Severity::Warning), "{d:?}");
+        d.len()
+    };
+    for guard in [
+        "event.move == 19 && event.species == 18",
+        "event.site == 2",
+        "(event.move==91 || event.move==57)",
+    ] {
+        assert_eq!(found(guard, Some(7)), 1, "{guard}");
+        assert_eq!(found(guard, Some(8)), 0, "{guard}");
+        assert_eq!(found(guard, None), 0, "{guard}");
+    }
+    // Surf, a longer number and another field are not the party menu's alone.
+    for guard in [
+        "event.move == 57",
+        "event.move == 191",
+        "event.site != 2",
+        "event.species == 19",
+    ] {
+        assert_eq!(found(guard, Some(7)), 0, "{guard}");
+    }
+}

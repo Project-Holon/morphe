@@ -1,5 +1,5 @@
 """Copies the mod C library's code from its upstream projects into
-crates/eidos-mod/src/modsdk/v7/libc/src, with the small edits listed below,
+crates/eidos-mod/src/modsdk/v8/libc/src, with the small edits listed below,
 and the license of each project into libc/licenses.
 
     python -I tools/libc-vendor.py <musl> <printf> <tlsf> <openbsd> <compiler-rt>
@@ -40,7 +40,7 @@ import shutil
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-LIBC = os.path.join(ROOT, "crates", "eidos-mod", "src", "modsdk", "v7", "libc")
+LIBC = os.path.join(ROOT, "crates", "eidos-mod", "src", "modsdk", "v8", "libc")
 
 MUSL = [
     "string/memcpy.c", "string/memmove.c", "string/memset.c", "string/memcmp.c",

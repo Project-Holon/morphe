@@ -522,6 +522,7 @@ fn settings_game() {
         "{:?}",
         check_settings(&s, 0)
     );
+    s.games.clear();
     s.game = Some("black".into());
     write_settings(&root, &s).unwrap();
     let text = fs::read_to_string(root.join(MANIFEST)).unwrap();
@@ -530,11 +531,13 @@ fn settings_game() {
         "{text}"
     );
     // both games: no line
+    s.games.clear();
     s.game = None;
     write_settings(&root, &s).unwrap();
     assert!(!fs::read_to_string(root.join(MANIFEST))
         .unwrap()
         .contains("game"));
+    s.games.clear();
     s.game = Some("both".into());
     let fields: Vec<_> = check_settings(&s, 0)
         .into_iter()
@@ -542,6 +545,7 @@ fn settings_game() {
         .collect();
     assert_eq!(fields, ["game"]);
     // an api out of range is refused on a mod without code too
+    s.games.clear();
     s.game = None;
     s.api = Some(2);
     let fields: Vec<_> = check_settings(&s, 0)

@@ -2009,6 +2009,10 @@ pub struct ModSettings {
     /// The `game` value as written: `black`, `white`, an older cartridge
     /// code, or `None` for both (`manifest::game_versions`).
     pub game: Option<String>,
+    /// The games the mod is for (`manifest::GAMES`). Not empty: they are
+    /// written in place of `game`.
+    #[serde(default)]
+    pub games: Vec<String>,
     /// A mod with code must state one; a mod without code may (the port
     /// checks it on every mod).
     pub api: Option<u32>,
@@ -2076,6 +2080,7 @@ pub fn read_settings(root: &Path) -> io::Result<ModSettings> {
             .chain(other_values(&m, "link"))
             .collect(),
         game: Some(m.game.trim().to_string()).filter(|g| !g.is_empty()),
+        games: m.games().into_iter().map(String::from).collect(),
         api: m.api,
         port: last("port"),
         code: last("code"),
@@ -2214,7 +2219,7 @@ pub fn check_settings(s: &ModSettings, overrides: usize) -> Vec<Diagnostic> {
             out.push(Diagnostic::field("links", Warning, &msg));
         }
     }
-    if let Some(game) = s.game.as_deref() {
+    if let Some(game) = s.game.as_deref().filter(|_| s.games.is_empty()) {
         if let Err(msg) = crate::manifest::game_versions(game) {
             out.push(Diagnostic::field("game", Error, &msg));
         }
@@ -2405,7 +2410,11 @@ pub fn write_settings(root: &Path, s: &ModSettings) -> io::Result<()> {
             Err(_) => m.other.push(format!("link = {text}")),
         }
     }
-    m.game = s.game.as_deref().unwrap_or("").trim().to_string();
+    if s.games.is_empty() {
+        m.game = s.game.as_deref().unwrap_or("").trim().to_string();
+    } else {
+        m.set_games(&s.games.iter().map(String::as_str).collect::<Vec<_>>());
+    }
     let code = s.code.as_deref().map(str::trim).filter(|c| !c.is_empty());
     m.api = s.api;
     drop_keys(m, &["port", "code", "state", "settings", "multiplayer"]);

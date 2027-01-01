@@ -159,6 +159,8 @@ impl From<io::Error> for Error {
 pub enum Game {
     Black,
     White,
+    Black2,
+    White2,
     Other,
 }
 
@@ -257,6 +259,8 @@ impl Rom {
         let game = match game_code.get(..3) {
             Some("IRB") => Game::Black,
             Some("IRA") => Game::White,
+            Some("IRE") => Game::Black2,
+            Some("IRD") => Game::White2,
             _ => Game::Other,
         };
         let identity = Identity {

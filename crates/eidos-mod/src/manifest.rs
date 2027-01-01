@@ -22,6 +22,22 @@ pub const ORDER_LIMIT: i32 = 1_000_000;
 
 /// The games a mod works on, Black first.
 pub const GAME_VERSIONS: [&str; 2] = ["black", "white"];
+/// Every game eidos plays, in the order a `games` line has them.
+pub const GAMES: [&str; 4] = ["black", "white", "black2", "white2"];
+
+/// The game a word of a `game` or `games` line names: its name, or a
+/// cartridge code of any language.
+pub fn game_named(word: &str) -> Option<&'static str> {
+    let code = (word.len() == 4 && word.is_ascii()).then(|| &word[..3]);
+    let at = GAMES.iter().position(|g| *g == word).or(match code {
+        Some("IRB") => Some(0),
+        Some("IRA") => Some(1),
+        Some("IRE") => Some(2),
+        Some("IRD") => Some(3),
+        _ => None,
+    });
+    at.map(|i| GAMES[i])
+}
 
 /// The games a manifest's `game` value allows: empty is both, `black` or
 /// `white` that one, and a cartridge code (`IRBO`: Black, `IRAF`: White) its
@@ -30,15 +46,11 @@ pub fn game_versions(value: &str) -> Result<Vec<&'static str>, String> {
     let v = value.trim();
     let one = match v {
         "" => return Ok(GAME_VERSIONS.to_vec()),
-        "black" => "black",
-        "white" => "white",
-        _ if v.len() == 4 && v.is_ascii() && v.starts_with("IRB") => "black",
-        _ if v.len() == 4 && v.is_ascii() && v.starts_with("IRA") => "white",
-        _ => {
-            return Err(format!(
-                "game = {v} is not black, white or a Black or White cartridge code (IRBx, IRAx); leave it out for both"
-            ))
-        }
+        _ => game_named(v).ok_or_else(|| {
+            format!(
+                "game = {v} is not black, white, black2, white2 or one of their cartridge codes; leave it out for Black and White"
+            )
+        })?,
     };
     Ok(vec![one])
 }
@@ -80,6 +92,47 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// The games the mod is for: its `games` line, else its `game` line,
+    /// else Black and White (eidos docs/mod-interface.md). A name not known
+    /// here is passed over, as eidos does.
+    pub fn games(&self) -> Vec<&'static str> {
+        let line = self.other.iter().rev().find_map(|line| {
+            let (key, value) = line.split('#').next()?.split_once('=')?;
+            (key.trim() == "games").then_some(value)
+        });
+        let named: Vec<&str> = match line {
+            Some(list) => list
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter_map(game_named)
+                .collect(),
+            None => game_versions(&self.game).unwrap_or_default(),
+        };
+        GAMES.into_iter().filter(|g| named.contains(g)).collect()
+    }
+
+    /// Sets the games, in the lines older versions of eidos understand too:
+    /// those read `game` alone and know only Black and White.
+    pub fn set_games(&mut self, games: &[&str]) {
+        let list: Vec<&str> = GAMES.into_iter().filter(|g| games.contains(g)).collect();
+        self.other.retain(|line| {
+            let key = line.split('#').next().and_then(|l| l.split_once('='));
+            key.is_none_or(|(k, _)| k.trim() != "games")
+        });
+        let first: Vec<&str> = list
+            .iter()
+            .copied()
+            .filter(|g| GAME_VERSIONS.contains(g))
+            .collect();
+        self.game = match first[..] {
+            [] if !list.is_empty() => list[0].to_string(),
+            [one] => one.to_string(),
+            _ => String::new(),
+        };
+        if list.len() > first.len() {
+            self.other.push(format!("games = {}", list.join(" ")));
+        }
+    }
+
     pub fn parse(text: &str, default_name: &str) -> Self {
         let mut m = Manifest {
             name: default_name.to_string(),
@@ -474,6 +527,29 @@ mod tests {
         assert_eq!(game_versions("white"), Ok(vec!["white"]));
         assert_eq!(game_versions("IRBO"), Ok(vec!["black"]));
         assert_eq!(game_versions("IRAF"), Ok(vec!["white"]));
+        assert_eq!(game_versions("IREO"), Ok(vec!["black2"]));
+        // the lines a set of games is written as, and read back from
+        for (games, lines) in [
+            (&["black", "white"][..], ""),
+            (&["white"], "game = white\n"),
+            (
+                &["black2", "white2"],
+                "game = black2\ngames = black2 white2\n",
+            ),
+            (&GAMES, "games = black white black2 white2\n"),
+            (&["black", "black2"], "game = black\ngames = black black2\n"),
+        ] {
+            let mut m = Manifest::parse("name = A\ngame = black\ngames = white2\n", "d");
+            m.set_games(games);
+            let text = m.write();
+            let got: String = text
+                .lines()
+                .filter(|l| l.starts_with("game"))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            assert_eq!(got, lines);
+            assert_eq!(Manifest::parse(&text, "d").games(), games);
+        }
         for bad in ["Black", "both", "black, white", "CPUE", "IRB", "IRBOX"] {
             assert!(game_versions(bad).is_err(), "{bad}");
         }

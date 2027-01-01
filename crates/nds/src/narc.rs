@@ -78,14 +78,19 @@ impl Narc {
         let mut pos = header_size;
         while pos + 8 <= bytes.len() {
             let magic = &bytes[pos..pos + 4];
+            // The image is the last chunk. The game reads a member by its
+            // place in the table and never looks at the image's size, which
+            // some ROM hacks leave wrong: the file's end is the limit.
+            if magic == GMIF {
+                image = Some(pos + 8..bytes.len());
+                break;
+            }
             let size = u32_at(&bytes, pos + 4)? as usize;
             if size < 8 || size > bytes.len() - pos {
                 return Err(Error::Truncated);
             }
             if magic == BTAF {
                 fat = Some(pos..pos + size);
-            } else if magic == GMIF {
-                image = Some(pos + 8..pos + size);
             }
             pos += size;
         }
@@ -277,12 +282,19 @@ mod tests {
         let good = build(&[b"abcd"]);
         let mut cut = good.clone();
         cut.truncate(good.len() - 2);
-        assert_eq!(Narc::parse(cut).unwrap_err(), Error::Truncated);
+        assert_eq!(Narc::parse(cut).unwrap_err(), Error::BadMember { index: 0 });
 
         // Member end past the image.
         let mut bad = good.clone();
         bad[0x10 + 0x0C + 4] = 0x40;
         assert_eq!(Narc::parse(bad).unwrap_err(), Error::BadMember { index: 0 });
+
+        // A wrong image size, as some ROM hacks leave it: the game does not
+        // look at it.
+        let mut stale = good.clone();
+        let at = stale.windows(4).position(|w| w == GMIF).unwrap();
+        stale[at + 4..at + 8].copy_from_slice(&8u32.to_le_bytes());
+        assert_eq!(Narc::parse(stale).unwrap().raw(0).unwrap(), b"abcd");
 
         // Rename GMIF so it is not found.
         let mut no_image = good;

@@ -113,18 +113,14 @@ pub fn diff(old: &Rom, new: &Rom) -> Result<RomDiff, Error> {
             .get(n as usize)
             .map(|_| new.overlay(n))
             .transpose()?;
-        let address = new
-            .overlays()
-            .get(n as usize)
-            .or(old.overlays().get(n as usize))
-            .map_or(0, |e| e.address);
-        push_code(
+        let at = |rom: &Rom| rom.overlays().get(n as usize).map(|e| e.address);
+        let address = at(new).or(at(old)).unwrap_or(0);
+        push_moved(
             &mut d.code,
             format!("overlay {n}"),
             Some(n),
-            address,
-            a.as_deref().unwrap_or(&[]),
-            b.as_deref().unwrap_or(&[]),
+            (at(old).unwrap_or(address), a.as_deref().unwrap_or(&[])),
+            (address, b.as_deref().unwrap_or(&[])),
         );
     }
     let (arm7_at, arm7_old) = old.arm7()?;
@@ -163,6 +159,44 @@ fn file_diff(path: &str, a: Vec<u8>, b: Vec<u8>) -> FileDiff {
         old_size,
         new_size,
     }
+}
+
+/// A code part that may load at another address: a hack that puts data in
+/// front of an overlay loads it lower. Bytes are compared by address.
+fn push_moved(
+    out: &mut Vec<CodeDiff>,
+    part: String,
+    overlay: Option<u16>,
+    (old_at, a): (u32, &[u8]),
+    (new_at, b): (u32, &[u8]),
+) {
+    if old_at == new_at || a.is_empty() || b.is_empty() {
+        return push_code(out, part, overlay, new_at, a, b);
+    }
+    let start = old_at.min(new_at);
+    let end = (old_at + a.len() as u32).max(new_at + b.len() as u32);
+    let byte = |at: u32, bytes: &[u8], x: u32| {
+        x.checked_sub(at)
+            .and_then(|i| bytes.get(i as usize).copied())
+    };
+    let mut ranges: Vec<(u32, u32)> = Vec::new();
+    for x in start..end {
+        if byte(old_at, a, x) == byte(new_at, b, x) {
+            continue;
+        }
+        match ranges.last_mut() {
+            Some(last) if x - last.1 < MERGE_GAP as u32 => last.1 = x + 1,
+            _ => ranges.push((x, x + 1)),
+        }
+    }
+    out.push(CodeDiff {
+        part,
+        overlay,
+        address: new_at,
+        ranges,
+        old_size: a.len(),
+        new_size: b.len(),
+    });
 }
 
 fn push_code(
@@ -221,6 +255,16 @@ pub fn ranges(a: &[u8], b: &[u8]) -> Vec<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_with_data_in_front() {
+        let mut out = Vec::new();
+        let (a, b) = (b"abcdefgh", b"12abcXefgh");
+        push_moved(&mut out, "overlay 1".into(), Some(1), (0x100, a), (0xFE, b));
+        // (the two bytes in front and the changed one are near: one range)
+        assert_eq!(out[0].ranges, vec![(0xFE, 0x104)]);
+        assert_eq!((out[0].old_size, out[0].new_size), (8, 10));
+    }
 
     #[test]
     fn ranges_merge_close_changes() {

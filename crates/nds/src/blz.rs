@@ -3,7 +3,7 @@
 //!
 //! The container ends with an 8-byte footer: a u32 whose low 24 bits are
 //! the encoded length (counted back from the end, footer included) and whose
-//! high 8 bits are the footer length (8 to 11), then a u32 of how many bytes
+//! high 8 bits are the footer length (8 to 11 in the game's own files), then a u32 of how many bytes
 //! the image grows by. A growth of 0 means the data is stored. Bytes before
 //! the encoded part are kept as they are; the encoded part is read from its
 //! end backwards and written from the end of the output backwards. Flag
@@ -48,8 +48,10 @@ pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
     }
     let encoded = (word & 0x00FF_FFFF) as usize;
     let header = (word >> 24) as usize;
-    if !(8..=11).contains(&header) {
-        return Err(Error::BadFooter("footer length outside 8..11"));
+    // The game's own files have 8 to 11. The DS takes any length, and hack
+    // tools that keep a file's size pad the footer further.
+    if header < 8 {
+        return Err(Error::BadFooter("footer length under 8"));
     }
     if encoded > n {
         return Err(Error::BadFooter("encoded length past the container"));
@@ -128,6 +130,25 @@ mod tests {
         container.extend_from_slice(&4u32.to_le_bytes());
         let out = decompress(&container).unwrap();
         assert_eq!(out, [b"KP".to_vec(), b"xyz".repeat(6)].concat());
+    }
+
+    #[test]
+    fn padded_footer() {
+        // `hand_made_stream` with a match of 18 and 4 bytes of padding:
+        // 20 bytes in, 2 + 21 out.
+        let read_order = [0b0001_0000u8, b'z', b'y', b'x', 0xF0, 0x00];
+        let mut container = b"KP".to_vec();
+        container.extend(read_order.iter().rev());
+        container.extend_from_slice(&[0; 4]);
+        let header = 12u32;
+        let encoded = read_order.len() as u32 + header;
+        container.extend_from_slice(&(encoded | header << 24).to_le_bytes());
+        container.extend_from_slice(&3u32.to_le_bytes());
+        let out = decompress(&container).unwrap();
+        assert_eq!(
+            (out.len(), &out[..2], &out[20..]),
+            (23, &b"KP"[..], &b"xyz"[..])
+        );
     }
 
     #[test]

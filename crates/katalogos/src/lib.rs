@@ -149,13 +149,14 @@ pub struct Entry {
     /// A Project Holon mod kept in its own repository (`"official": true`):
     /// the launcher shows it with the Official badge, among the official
     /// mods.  Only with `repo`, and only for a repository of
-    /// [`OFFICIAL_OWNER`].
+    /// [`OFFICIAL_OWNERS`].
     #[serde(default, rename = "official")]
     pub marked_official: bool,
 }
 
-/// The GitHub owner whose repositories the index may mark official.
-pub const OFFICIAL_OWNER: &str = "Project-Holon";
+/// The GitHub owners whose repositories the index may mark official: the
+/// organization, and the account its own mods are kept in.
+pub const OFFICIAL_OWNERS: [&str; 2] = ["Project-Holon", "OukilIl"];
 
 impl Entry {
     /// The name the check prints.
@@ -258,6 +259,35 @@ fn games_of(value: &str) -> Result<Vec<String>, String> {
         .map_err(|e| format!("the manifest's {e}"))
 }
 
+/// The games of a manifest's `games` line, names with blanks or commas
+/// between them. It wins over `game`; a name this version does not know is
+/// passed over (eidos sdk/vfs.c, `bw_mod_games_list`).
+fn games_list(value: &str) -> Result<Vec<String>, String> {
+    const GAMES: [(&str, &str); 4] = [
+        ("black", "IRB"),
+        ("white", "IRA"),
+        ("black2", "IRE"),
+        ("white2", "IRD"),
+    ];
+    let words: Vec<&str> = value
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .collect();
+    let named = |(name, code): &(&str, &str)| {
+        words
+            .iter()
+            .any(|w| w == name || w.len() == 4 && w.is_ascii() && w.starts_with(code))
+    };
+    let found: Vec<String> = GAMES
+        .iter()
+        .filter(|g| named(g))
+        .map(|g| g.0.to_string())
+        .collect();
+    if found.is_empty() {
+        return Err(format!("the manifest's games = {value} names no known game"));
+    }
+    Ok(found)
+}
+
 /// Packs `dir` into `out/mod.bw` and writes `out/mod.json`.
 pub fn pack(dir: &Path, origin: &Origin, version: &str, out: &Path) -> Result<ModJson, String> {
     let (repo, id, path, official) = match origin {
@@ -303,7 +333,14 @@ pub fn pack(dir: &Path, origin: &Origin, version: &str, out: &Path) -> Result<Mo
     if m.description.trim().is_empty() {
         return Err("the manifest has no description = ... line (the index shows it)".into());
     }
-    let games = games_of(m.game.trim())?;
+    let list = m.other.iter().rev().find_map(|line| {
+        let (key, value) = line.split('#').next()?.split_once('=')?;
+        (key.trim() == "games").then(|| value.trim())
+    });
+    let games = match list {
+        Some(list) => games_list(list)?,
+        None => games_of(m.game.trim())?,
+    };
     let (rules, has_code, multiplayer) = manifest_counts(&text);
     // an icon line the manifest could not read stays in `other`
     if m.icon.is_none()
@@ -547,9 +584,11 @@ pub fn entry_shape(e: &Entry) -> Result<(), String> {
             if e.unofficial {
                 return Err("`unofficial` is for a mod of this repository (`mod`); another repository's mod is not official already".into());
             }
-            if e.marked_official && r.split('/').next() != Some(OFFICIAL_OWNER) {
+            let owner = r.split('/').next().unwrap_or("");
+            if e.marked_official && !OFFICIAL_OWNERS.contains(&owner) {
                 return Err(format!(
-                    "`official` is for a repository of {OFFICIAL_OWNER}; {r} is another owner's"
+                    "`official` is for a repository of {}; {r} is another owner's",
+                    OFFICIAL_OWNERS.join(" or ")
                 ));
             }
             if let Some(v) = &e.version {
@@ -838,6 +877,14 @@ mod tests {
         );
         let json = pack(&b, &repo("a/b"), "1.0.0", &t.path().join("o4")).unwrap();
         assert_eq!(json.games, vec!["black"]);
+        // `games` wins over `game`, and a name not known yet is passed over
+        let four = t.path().join("four");
+        sample(&four, "games = white2, black black2 red\ngame = white\n");
+        let all = pack(&four, &repo("a/b"), "1.0.0", &t.path().join("o5")).unwrap();
+        assert_eq!(all.games, vec!["black", "black2", "white2"]);
+        let none = t.path().join("none");
+        sample(&none, "games = red\n");
+        assert!(pack(&none, &repo("a/b"), "1.0.0", &t.path().join("o6")).is_err());
         // a later game's name beside Black is accepted, no name and a bad one are not
         let bw = fs::read(t.path().join("o4").join(PACKAGE)).unwrap();
         let with = |g: &[&str]| ModJson { games: g.iter().map(|s| s.to_string()).collect(), ..json.clone() };
@@ -915,6 +962,12 @@ mod tests {
             ..Default::default()
         };
         assert!(entry_shape(&own).is_ok());
+        let account = Entry {
+            repo: Some("OukilIl/following-pokemon".into()),
+            marked_official: true,
+            ..Default::default()
+        };
+        assert!(entry_shape(&account).is_ok());
         let others = Entry {
             repo: Some("someone/some-mod".into()),
             marked_official: true,

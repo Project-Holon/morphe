@@ -60,7 +60,10 @@
 
   const pairs = $derived.by((): [number, string][] =>
     options.length && typeof options[0] === "string"
-      ? (options as string[]).map((n, i) => [i, n || `(${i})`])
+      ? (options as string[]).reduce<[number, string][]>((acc, n, i) => {
+          if (i === 0 || n.trim().length > 0 || i === value) acc.push([i, n || `(${i})`]);
+          return acc;
+        }, [])
       : (options as [number, string][]),
   );
   const current = $derived(pairs.find(([v]) => v === value)?.[1] ?? `(${value})`);

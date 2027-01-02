@@ -19,7 +19,7 @@ fn errors(text: &str, ev: Option<&str>) -> Vec<String> {
 fn tables_have_the_ports_counts() {
     let n = rule_names();
     assert_eq!(n.events.len(), 86);
-    assert_eq!(n.states.len(), 188);
+    assert_eq!(n.states.len(), 202);
     // starter.choices: the rule language names the list one element at a
     // time (eidos events.json rule_names).
     let starters = n.event("starter.choices").unwrap();
@@ -47,7 +47,8 @@ fn tables_have_the_ports_counts() {
     };
     assert!(field("battle.exp", "share").writable);
     assert!(field("battle.ai", "move").writable);
-    assert!(field("battle.ai", "scores").signed);
+    assert!(field("battle.ai", "score0").signed);
+    assert!(field("battle.ai", "score0").writable);
     assert!(field("battle.stat", "delta").signed);
     assert!(!field("battle.turn", "weather").writable);
     // interface 6: move.known writes only its answer

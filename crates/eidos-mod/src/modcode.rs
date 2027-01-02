@@ -1214,7 +1214,7 @@ impl<'a> Parser<'a> {
 
 /// The verbs of the action `battle` and how many values each takes (eidos
 /// `k_battle_verbs`, and from `switch_out` on `sdk/battle_more.c`).
-const BATTLE_VERBS: [(&str, usize); 59] = [
+const BATTLE_VERBS: [(&str, usize); 60] = [
     ("heal", 2),
     ("damage", 2),
     ("stat", 3),
@@ -1274,6 +1274,7 @@ const BATTLE_VERBS: [(&str, usize); 59] = [
     ("bad_poison", 1),
     ("sides_swap", 0),
     ("move_class", 1),
+    ("resort_order", 0),
 ];
 
 /// The most battle events one `field_add` names (eidos `BATTLE_POINTS_MAX`).

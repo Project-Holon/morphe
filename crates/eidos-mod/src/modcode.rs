@@ -714,11 +714,22 @@ impl<'a> Parser<'a> {
 
     /// `[ <expr> ]`, or nothing.
     fn subscript(&mut self) -> PResult<Option<Ty>> {
+        self.subscript_of(false)
+    }
+
+    fn subscript_of(&mut self, two: bool) -> PResult<Option<Ty>> {
         if self.tok.kind != Tk::LBracket {
             return Ok(None);
         }
         self.advance()?;
         let t = self.expr()?;
+        // `knows[m, v]`: a Pokemon and a move.
+        if two && self.tok.kind == Tk::Comma {
+            self.advance()?;
+            if !self.expr()?.is_number() {
+                return self.fail("a move's number was expected");
+            }
+        }
         if self.tok.kind != Tk::RBracket {
             return self.fail("the subscript is not closed");
         }
@@ -803,7 +814,7 @@ impl<'a> Parser<'a> {
         }
         let at = self.tok.clone();
         self.advance()?;
-        let sub = self.subscript()?;
+        let sub = self.subscript_of(matches!(name.as_str(), "knows" | "learns"))?;
         let bad = |msg: String| PErr {
             start: at.start,
             end: at.end,
@@ -827,6 +838,42 @@ impl<'a> Parser<'a> {
         }
         if self.is_ident("state") {
             self.cell()?;
+            return Ok(Ty::Int);
+        }
+        // min(a, b) and max(a, b).
+        if self.is_ident("min") || self.is_ident("max") {
+            self.advance()?;
+            if self.tok.kind != Tk::LParen {
+                return self.fail("'(' was expected: min(a, b)");
+            }
+            self.advance()?;
+            let a = self.expr()?;
+            if self.tok.kind != Tk::Comma {
+                return self.fail("',' and a second number were expected");
+            }
+            self.advance()?;
+            let b = self.expr()?;
+            if !a.is_number() || !b.is_number() {
+                return self.fail("min and max take two numbers");
+            }
+            if self.tok.kind != Tk::RParen {
+                return self.fail("the parenthesis is not closed");
+            }
+            self.advance()?;
+            return Ok(Ty::Int);
+        }
+        // terrain.<name>, weather.<name>, battle_text.<name>: the number of a
+        // mod's own one (terrains.txt, weathers.txt, battle_text.txt).
+        if ["terrain", "weather", "battle_text"]
+            .iter()
+            .any(|n| self.is_ident(n))
+        {
+            let kind = self.tok.text.clone();
+            self.expect_dot(&kind)?;
+            if self.tok.kind != Tk::Ident {
+                return self.fail("its name was expected");
+            }
+            self.advance()?;
             return Ok(Ty::Int);
         }
         if self.is_ident("setting") {
@@ -950,8 +997,12 @@ impl<'a> Parser<'a> {
     /// when the event is unknown, so a wrong event name gives one error).
     fn action(&mut self, keyword: &str, refusable: bool) -> PResult<()> {
         match keyword {
+            // `refuse quiet`: without the game's own line about it.
             "refuse" => {
-                self.at_end("'refuse' takes nothing")?;
+                if self.is_ident("quiet") {
+                    self.advance()?;
+                }
+                self.at_end("'refuse' takes nothing but 'quiet'")?;
                 if !refusable {
                     let name = self.event.map_or("", |e| e.name.as_str());
                     return Err(PErr {
@@ -1068,14 +1119,23 @@ impl<'a> Parser<'a> {
             .find(|(name, _)| self.is_ident(name))
             .copied();
         let Some((verb, count)) = verb else {
-            return self.fail(
-                "'battle' takes heal, damage, stat, status, cure, types, weather, flinch, \
-                 counter, item, line, banner, field_add or field_remove",
+            let msg = format!(
+                "'{}' is not an action of 'battle' (eidos docs/battle-code.md lists them)",
+                self.tok.text
             );
+            return self.fail(&msg);
         };
         self.advance()?;
+        // `terrain volcanic` and `weather snow`: a mod's own by its name; the
+        // numbers after it can be left out.
+        let named = matches!(verb, "terrain" | "weather");
         for i in 0..count {
-            if !self.expr()?.is_number() {
+            if named && i > 0 && self.tok.kind == Tk::End {
+                break;
+            }
+            if named && i == 0 && self.tok.kind == Tk::Ident && self.alone()? {
+                self.advance()?;
+            } else if !self.expr()?.is_number() {
                 return self.fail(&format!("'battle {verb}' takes {count} numbers"));
             }
             if self.tok.kind == Tk::Comma && i + 1 < count {
@@ -1097,6 +1157,19 @@ impl<'a> Parser<'a> {
             }
         }
         self.at_end("the action has more than it needs")
+    }
+
+    /// Whether the name here stands alone: the end or a comma follows it.
+    fn alone(&self) -> PResult<bool> {
+        if self.names.state(&self.tok.text).is_some() {
+            return Ok(false);
+        }
+        let next = Scan {
+            s: self.scan.s,
+            p: self.scan.p,
+        }
+        .next()?;
+        Ok(matches!(next.kind, Tk::End | Tk::Comma))
     }
 
     /// `gift "<card file>"` (interface 7): a Wonder Card file in the mod's
@@ -1140,8 +1213,8 @@ impl<'a> Parser<'a> {
 }
 
 /// The verbs of the action `battle` and how many values each takes (eidos
-/// `k_battle_verbs`).
-const BATTLE_VERBS: [(&str, usize); 14] = [
+/// `k_battle_verbs`, and from `switch_out` on `sdk/battle_more.c`).
+const BATTLE_VERBS: [(&str, usize); 59] = [
     ("heal", 2),
     ("damage", 2),
     ("stat", 3),
@@ -1156,6 +1229,51 @@ const BATTLE_VERBS: [(&str, usize); 14] = [
     ("banner", 2),
     ("field_add", 3),
     ("field_remove", 3),
+    ("terrain", 4),
+    ("terrain_end", 0),
+    ("switch_out", 1),
+    ("form", 2),
+    ("ability", 2),
+    ("stages_reset", 1),
+    ("stages_copy", 2),
+    ("stages_swap", 2),
+    ("pp", 3),
+    ("use_item", 1),
+    ("item_effect", 2),
+    ("swap_items", 2),
+    ("revive", 2),
+    ("act_next", 1),
+    ("act_last", 1),
+    ("side_add", 3),
+    ("side_end", 2),
+    ("room_add", 2),
+    ("room_end", 1),
+    ("use_move", 3),
+    ("fail", 0),
+    ("ignore", 3),
+    ("ignore_end", 0),
+    ("weather_end", 0),
+    ("forbid", 3),
+    ("forbid_line", 2),
+    ("move_flag", 2),
+    ("matchup", 1),
+    ("matchup_all", 1),
+    ("status_any", 1),
+    ("prize", 0),
+    ("stat_set", 3),
+    ("asleep", 2),
+    ("ability_lock", 2),
+    ("ball_taken", 0),
+    ("hide", 2),
+    ("fail_quiet", 0),
+    ("substitute", 2),
+    ("pp_move", 3),
+    ("weather_for", 3),
+    ("terrain_turns", 2),
+    ("cure_party", 1),
+    ("bad_poison", 1),
+    ("sides_swap", 0),
+    ("move_class", 1),
 ];
 
 /// The most battle events one `field_add` names (eidos `BATTLE_POINTS_MAX`).

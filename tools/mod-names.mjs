@@ -61,7 +61,8 @@ for (const name of ruleJson.events) {
 // writable is what the rule language declares; ok is what the port really
 // writes. A field declared writable that the port cannot write yet is refused
 // by the checker.
-const subs = { null: "plain", mon: "mon", int: "int" };
+// ("mon, int" is `knows[m, v]`: the checker takes its second value by the name)
+const subs = { null: "plain", mon: "mon", int: "int", "mon, int": "mon" };
 const states = ruleJson.state_fields.map((s) => {
   const sub = subs[s.subscript];
   if (!sub) fail(`state ${s.name}: subscript ${s.subscript}`);

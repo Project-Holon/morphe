@@ -19,7 +19,7 @@ fn errors(text: &str, ev: Option<&str>) -> Vec<String> {
 fn tables_have_the_ports_counts() {
     let n = rule_names();
     assert_eq!(n.events.len(), 86);
-    assert_eq!(n.states.len(), 77);
+    assert_eq!(n.states.len(), 188);
     // starter.choices: the rule language names the list one element at a
     // time (eidos events.json rule_names).
     let starters = n.event("starter.choices").unwrap();
@@ -1476,7 +1476,7 @@ fn battle_actions() {
     ] {
         assert!(run(good).is_empty(), "{good}: {:?}", run(good));
     }
-    assert!(run("dance 1")[0].contains("'battle' takes"));
+    assert!(run("dance 1")[0].contains("not an action of 'battle'"));
     assert!(run("heal event.mon 1")[0].contains("takes 2 numbers"));
     assert!(run("heal 0 1 2")[0].contains("more than it needs"));
     assert!(run("field_add 0, 1, 2")[0].contains("names the events"));
